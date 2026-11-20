@@ -43,7 +43,8 @@ async function init() {
     `CREATE TABLE IF NOT EXISTS sessions (
        token          TEXT PRIMARY KEY,
        participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
-       created_at     INTEGER NOT NULL
+       created_at     INTEGER NOT NULL,
+       last_seen      INTEGER                       -- last time this login was used
      )`,
     `CREATE TABLE IF NOT EXISTS wishlist_items (
        id             INTEGER PRIMARY KEY,
@@ -65,6 +66,10 @@ async function init() {
   const { rows: cols } = await db.execute('PRAGMA table_info(wishlist_items)');
   if (!cols.some((c) => c.name === 'notes')) {
     await db.execute("ALTER TABLE wishlist_items ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+  }
+  const { rows: sessionCols } = await db.execute('PRAGMA table_info(sessions)');
+  if (!sessionCols.some((c) => c.name === 'last_seen')) {
+    await db.execute('ALTER TABLE sessions ADD COLUMN last_seen INTEGER');
   }
 }
 

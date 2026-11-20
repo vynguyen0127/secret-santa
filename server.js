@@ -12,7 +12,10 @@ const dbModule = (() => {
 const { db, init, one, getSetting, normalizePhone } = dbModule;
 
 const PORT = process.env.PORT || 3000;
-const SESSION_DAYS = 60;
+const SESSION_DAYS = 60;            // a login never lasts longer than this
+const IDLE_HOURS = Number(process.env.IDLE_HOURS) || 24; // ...and ends after this long without using the site
+const IDLE_MS = IDLE_HOURS * 3600e3;
+const TOUCH_EVERY_MS = Math.min(5 * 60e3, IDLE_MS / 10); // refresh "last active" at most this often
 
 // --- helpers --------------------------------------------------------------
 
@@ -50,15 +53,24 @@ function getCookie(req, name) {
   return match ? match[1] : null;
 }
 
+// Find who's logged in. A login ends after SESSION_DAYS, or after IDLE_HOURS
+// without any visit or change. Each visit pushes the idle deadline forward.
 async function currentUser(req) {
   const token = getCookie(req, 'session');
   if (!token) return null;
-  const minCreated = Date.now() - SESSION_DAYS * 864e5;
-  return one(`
-    SELECT p.id, p.name, p.recipient_id
+  const now = Date.now();
+  const user = await one(`
+    SELECT p.id, p.name, p.recipient_id, COALESCE(s.last_seen, s.created_at) AS last_seen
     FROM sessions s JOIN participants p ON p.id = s.participant_id
-    WHERE s.token = ? AND s.created_at > ?
-  `, [token, minCreated]);
+    WHERE s.token = ? AND s.created_at > ? AND COALESCE(s.last_seen, s.created_at) > ?
+  `, [token, now - SESSION_DAYS * 864e5, now - IDLE_MS]);
+  if (!user) return null;
+
+  // Save the new "last active" time, but not on every request (fewer database writes).
+  if (now - Number(user.last_seen) > TOUCH_EVERY_MS) {
+    await db.execute({ sql: 'UPDATE sessions SET last_seen = ? WHERE token = ?', args: [now, token] });
+  }
+  return user;
 }
 
 async function itemsFor(participantId) {
@@ -135,7 +147,14 @@ async function handler(req, res) {
         return send(res, 401, { error: "That number isn't on the list." });
       }
       const token = crypto.randomBytes(32).toString('hex');
-      await db.execute({ sql: 'INSERT INTO sessions (token, participant_id, created_at) VALUES (?, ?, ?)', args: [token, user.id, Date.now()] });
+      const now = Date.now();
+      await db.batch([
+        // Tidy up logins that have already expired.
+        { sql: 'DELETE FROM sessions WHERE created_at <= ? OR COALESCE(last_seen, created_at) <= ?',
+          args: [now - SESSION_DAYS * 864e5, now - IDLE_MS] },
+        { sql: 'INSERT INTO sessions (token, participant_id, created_at, last_seen) VALUES (?, ?, ?, ?)',
+          args: [token, user.id, now, now] },
+      ], 'write');
       return send(res, 200, { ok: true }, {
         'Set-Cookie': `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`
           + (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''),
@@ -163,6 +182,7 @@ async function handler(req, res) {
         name: me.name,
         items: await itemsFor(me.id),
         revealed,
+        idleMs: IDLE_MS, // so the page knows when to show the login screen
         recipient: recipient && { name: recipient.name, items: await itemsFor(me.recipient_id) },
       });
     }

@@ -140,10 +140,41 @@
   let myItems = [];
   let editingId = null; // null = adding a new item
 
+  // Idle logout: the server ends a login after a stretch without activity. The page
+  // re-checks when that time is up (and when you return to the tab) and shows the
+  // login screen if the login has expired.
+  const IDLE_MESSAGE = 'You were logged out after a day without activity. Enter your number to continue.';
+  let loggedIn = false;
+  let idleMs = null;
+  let idleTimer;
+
+  function resetIdleTimer() {
+    clearTimeout(idleTimer);
+    if (loggedIn && idleMs) idleTimer = setTimeout(showApp, idleMs + 10_000);
+  }
+
+  function showLogin(message = '') {
+    loggedIn = false;
+    clearTimeout(idleTimer);
+    closeForm();
+    $('app').hidden = true;
+    $('login').hidden = false;
+    $('loginMsg').textContent = message;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && loggedIn) showApp();
+  });
+
   async function api(path, opts = {}) {
     const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const body = await res.json().catch(() => ({}));
+    if (res.status === 401 && loggedIn && path !== '/api/login') {
+      showLogin(IDLE_MESSAGE); // login expired while the page was open
+      throw Object.assign(new Error(IDLE_MESSAGE), { status: 401 });
+    }
     if (!res.ok) throw Object.assign(new Error(body.error || 'Something went wrong'), { status: res.status });
+    resetIdleTimer(); // any successful request counts as activity
     return body;
   }
 
@@ -214,9 +245,13 @@
       renderMine();
       $('login').hidden = true;
       $('app').hidden = false;
+      loggedIn = true;
+      idleMs = me.idleMs;
+      resetIdleTimer();
     } catch {
-      $('app').hidden = true;
-      $('login').hidden = false;
+      // An expired login is already handled in api(). Otherwise (first visit,
+      // not logged in) show the login screen.
+      if (!loggedIn && $('login').hidden) showLogin();
     }
   }
 
@@ -312,10 +347,10 @@
   });
 
   $('logout').addEventListener('click', async () => {
+    loggedIn = false;
     await api('/api/logout', { method: 'POST' });
     $('phone').value = '';
-    closeForm();
-    showApp();
+    showLogin();
   });
 
   showApp();
