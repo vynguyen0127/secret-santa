@@ -1,6 +1,6 @@
 # Secret Santa
 
-A tiny site: log in with your phone number, see who you're buying for and their wishlist, edit your own.
+A tiny site: log in with your phone number, see who you're buying for, browse everyone's wishlists, edit your own.
 
 ## Set up the Turso database (one time)
 
@@ -51,5 +51,5 @@ Turso database, so the live site picks up changes on the next page load.
 
 ## Keeping it secret
 
-The site only ever shows someone who *they* give to. The only way to see every match is to
+Everyone who logs in can see everyone's wishlist, but the site only ever shows someone who *they* give to. The only way to see every match is to
 look inside the database directly (e.g. the Turso dashboard or `turso db shell`), so don't.

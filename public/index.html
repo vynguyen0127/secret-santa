@@ -32,6 +32,12 @@
     .board.mine h2 { color: var(--green); }
     .sub { color: var(--muted); margin: 0 0 16px; font-size: .95rem; }
 
+    /* Everyone's wishlists */
+    .everyone { margin-top: 32px; }
+    .people { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 820px) { .people { grid-template-columns: 1fr 1fr; align-items: start; } }
+    .person h3 { margin: 0 0 12px; font-size: 1.05rem; }
+
     .items { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
     .item { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
     .item-top { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
@@ -111,7 +117,7 @@
           <h2>My wishlist</h2>
           <button id="addBtn" class="btn green">+ Add item</button>
         </div>
-        <p class="sub">Your Secret Santa sees this list.</p>
+        <p class="sub">Everyone can see this list.</p>
 
         <form id="itemForm" hidden>
           <label for="itemName">What do you want?</label>
@@ -131,6 +137,12 @@
         <ul class="items" id="myItems"></ul>
       </section>
     </div>
+
+    <section class="everyone">
+      <h2>Everyone’s wishlists</h2>
+      <p class="sub">See what everyone else was hoping for.</p>
+      <div class="people" id="people"></div>
+    </section>
   </div>
 </main>
 
@@ -236,6 +248,14 @@
     renderList($('myItems'), myItems, true, 'Nothing here yet. Add something you’d love to get!');
   }
 
+  function renderOthers(others) {
+    $('people').replaceChildren(...others.map((person) => {
+      const list = el('ul', { className: 'items' });
+      renderList(list, person.items, false, 'Nothing on this list.');
+      return el('div', { className: 'card person' }, el('h3', { textContent: person.name }), list);
+    }));
+  }
+
   async function showApp() {
     try {
       const me = await api('/api/me');
@@ -243,6 +263,7 @@
       myItems = me.items;
       renderRecipient(me.recipient);
       renderMine();
+      renderOthers(me.others);
       $('login').hidden = true;
       $('app').hidden = false;
       loggedIn = true;

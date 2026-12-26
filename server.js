@@ -81,6 +81,27 @@ async function itemsFor(participantId) {
   return rows.map((r) => ({ id: Number(r.id), name: r.name, urls: JSON.parse(r.urls), notes: r.notes }));
 }
 
+// Everyone else's wishlists, by name. Sends names and items only: no phone
+// numbers, and nothing about who is giving to whom.
+async function otherLists(myId) {
+  const { rows } = await db.execute({
+    sql: `SELECT p.id AS person_id, p.name AS person, w.id, w.name, w.urls, w.notes
+          FROM participants p LEFT JOIN wishlist_items w ON w.participant_id = p.id
+          WHERE p.id != ?
+          ORDER BY p.name, p.id, w.created_at, w.id`,
+    args: [myId],
+  });
+  const people = new Map();
+  for (const r of rows) {
+    if (!people.has(r.person_id)) people.set(r.person_id, { name: r.person, items: [] });
+    // People with an empty wishlist come back as one row with no item.
+    if (r.id !== null) {
+      people.get(r.person_id).items.push({ id: Number(r.id), name: r.name, urls: JSON.parse(r.urls), notes: r.notes });
+    }
+  }
+  return [...people.values()];
+}
+
 // Validate a wishlist item from the form: a name, up to 5 web links, and optional notes.
 const MAX_URLS = 5;
 function cleanItem(body) {
@@ -172,8 +193,8 @@ async function handler(req, res) {
     if (url.pathname.startsWith('/api/') && !me) return send(res, 401, { error: 'Not logged in.' });
 
     if (req.method === 'GET' && url.pathname === '/api/me') {
-      // Only ever returns who *you* give to — never who gives to you — and only
-      // once the admin has run "npm run reveal". Until then nothing is sent.
+      // Everyone's wishlist is visible, but the pairings aren't: this only says who
+      // *you* give to, and only once the admin has run "npm run reveal".
       const revealed = (await getSetting('revealed')) === '1';
       const recipient = revealed && me.recipient_id
         ? await one('SELECT name FROM participants WHERE id = ?', [me.recipient_id])
@@ -184,6 +205,7 @@ async function handler(req, res) {
         revealed,
         idleMs: IDLE_MS, // so the page knows when to show the login screen
         recipient: recipient && { name: recipient.name, items: await itemsFor(me.recipient_id) },
+        others: await otherLists(me.id),
       });
     }
 
